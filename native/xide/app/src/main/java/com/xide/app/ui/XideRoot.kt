@@ -65,134 +65,176 @@ import com.xide.app.vm.XideViewModel
 @Composable
 fun XideRoot(vm: XideViewModel) {
     val screen by vm.screen.collectAsState()
-    val status by vm.status.collectAsState()
     val currentId by vm.currentId.collectAsState()
     val project = vm.current()
     val job by vm.job.collectAsState()
+    val toolchain by vm.toolchain.collectAsState()
+    val inWorkspace = project != null && screen != Screen.Home && screen != Screen.Projects && screen != Screen.Settings
 
-    BoxWithConstraints(
+    Column(
         modifier = Modifier
             .fillMaxSize()
             .background(Bg)
             .statusBarsPadding()
             .imePadding(),
     ) {
-        val compact = maxWidth < 720.dp
-        Column(Modifier.fillMaxSize()) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(52.dp)
-                    .border(1.dp, Border)
-                    .padding(horizontal = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(48.dp)
+                .padding(horizontal = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (inWorkspace || screen == Screen.Settings || screen == Screen.Projects) {
                 Box(
                     modifier = Modifier
-                        .size(32.dp)
-                        .clip(RoundedCornerShape(6.dp))
-                        .background(Elevated)
-                        .border(1.dp, Border, RoundedCornerShape(6.dp)),
+                        .size(36.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable {
+                            when {
+                                screen == Screen.Settings || screen == Screen.Projects -> vm.go(if (project != null) Screen.Editor else Screen.Home)
+                                else -> vm.closeProject()
+                            }
+                        },
                     contentAlignment = Alignment.Center,
                 ) {
-                    Text("x", color = Accent, fontFamily = FontFamily.Monospace, fontSize = 16.sp)
+                    Text("‹", color = Fg, fontSize = 22.sp)
                 }
-                Spacer(Modifier.width(10.dp))
-                Column(Modifier.weight(1f)) {
-                    Text("xIDE", color = Fg, fontSize = 13.sp, fontWeight = FontWeight.Medium)
-                    Text(
-                        "${project?.name ?: if (currentId == null) "No project" else "Project"} · v9.06",
-                        color = Subtle,
-                        fontSize = 11.sp,
-                        maxLines = 1,
-                        modifier = Modifier.clickable { vm.go(Screen.Settings) },
-                    )
-                }
+            } else {
+                Text("xIDE", color = Fg, fontSize = 16.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(start = 8.dp))
+            }
+            Column(Modifier.weight(1f).padding(horizontal = 8.dp)) {
                 Text(
-                    if (job.phase == "running") job.title.ifBlank { status } else status,
-                    color = if (job.phase == "failed") Danger else if (job.phase == "success") Ok else Muted,
+                    when {
+                        screen == Screen.Settings -> "SDK"
+                        inWorkspace -> project?.name ?: "Project"
+                        else -> "Projects"
+                    },
+                    color = Fg,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                )
+                Text(
+                    when {
+                        screen == Screen.Settings -> "v9.07"
+                        inWorkspace -> screen.name
+                        toolchain.ready -> "SDK ready"
+                        else -> "SDK not installed"
+                    },
+                    color = if (!inWorkspace && !toolchain.ready) Warn else Subtle,
                     fontSize = 11.sp,
                     maxLines = 1,
                 )
             }
-
-            Row(Modifier.weight(1f).fillMaxWidth()) {
-                if (!compact) {
-                    Column(
-                        modifier = Modifier
-                            .width(72.dp)
-                            .fillMaxHeight()
-                            .background(Bg)
-                            .border(1.dp, Border)
-                            .padding(vertical = 8.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                        NavItem("Home", screen == Screen.Home) { vm.go(Screen.Home) }
-                        NavItem("Edit", screen == Screen.Editor) { vm.go(Screen.Editor) }
-                        NavItem("Design", screen == Screen.Design) { vm.go(Screen.Design) }
-                        NavItem("Term", screen == Screen.Terminal) { vm.go(Screen.Terminal) }
-                        NavItem("Build", screen == Screen.Build) { vm.go(Screen.Build) }
-                    }
-                }
-                Box(Modifier.weight(1f).fillMaxSize()) {
-                    when (screen) {
-                        Screen.Home -> HomeScreen(vm)
-                        Screen.Projects -> ProjectsScreen(vm)
-                        Screen.Editor -> EditorScreen(vm)
-                        Screen.Design -> DesignScreen(vm)
-                        Screen.Terminal -> TerminalScreen(vm)
-                        Screen.Build -> BuildScreen(vm)
-                        Screen.Settings -> SettingsScreen(vm)
-                    }
+            if (screen != Screen.Settings) {
+                Box(
+                    modifier = Modifier
+                        .size(36.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable { vm.go(Screen.Settings) },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text("⚙", color = Muted, fontSize = 16.sp)
                 }
             }
+        }
 
-            if (compact) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(Surface)
-                        .border(1.dp, Border)
-                        .navigationBarsPadding()
-                        .height(56.dp),
-                ) {
-                    MobileTab("Home", screen == Screen.Home, Modifier.weight(1f)) { vm.go(Screen.Home) }
-                    MobileTab("Edit", screen == Screen.Editor, Modifier.weight(1f)) { vm.go(Screen.Editor) }
-                    MobileTab("Design", screen == Screen.Design, Modifier.weight(1f)) { vm.go(Screen.Design) }
-                    MobileTab("Term", screen == Screen.Terminal, Modifier.weight(1f)) { vm.go(Screen.Terminal) }
-                    MobileTab("Build", screen == Screen.Build, Modifier.weight(1f)) { vm.go(Screen.Build) }
+        Box(Modifier.weight(1f).fillMaxWidth()) {
+            when (screen) {
+                Screen.Home, Screen.Projects -> HomeScreen(vm)
+                Screen.Editor -> EditorScreen(vm)
+                Screen.Design -> DesignScreen(vm)
+                Screen.Terminal -> TerminalScreen(vm)
+                Screen.Build -> BuildScreen(vm)
+                Screen.Settings -> SettingsScreen(vm)
+            }
+        }
+
+        if (inWorkspace) {
+            val tone = when (job.phase) {
+                "failed" -> Danger
+                "success" -> Ok
+                "running" -> Warn
+                else -> Muted
+            }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(Surface)
+                    .clickable { if (job.phase != "idle") vm.go(Screen.Build) }
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    when (job.phase) {
+                        "running" -> job.title.ifBlank { "Working" }
+                        "success" -> "APK ready"
+                        "failed" -> "Build failed"
+                        else -> "Not built"
+                    },
+                    color = tone,
+                    fontSize = 12.sp,
+                    modifier = Modifier.weight(1f),
+                    maxLines = 1,
+                )
+                if (job.phase == "success" && job.apkPath != null) {
+                    Text(
+                        "Install",
+                        color = AccentFg,
+                        fontSize = 12.sp,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(Accent)
+                            .clickable { vm.installApk() }
+                            .padding(horizontal = 10.dp, vertical = 4.dp),
+                    )
+                } else {
+                    Text(
+                        if (job.phase == "running") "Log" else "Assemble",
+                        color = if (job.phase == "running") Fg else AccentFg,
+                        fontSize = 12.sp,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(if (job.phase == "running") Elevated else Accent)
+                            .clickable { if (job.phase == "running") vm.go(Screen.Build) else vm.assemble() }
+                            .padding(horizontal = 10.dp, vertical = 4.dp),
+                    )
                 }
+            }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(Bg)
+                    .navigationBarsPadding()
+                    .height(52.dp),
+            ) {
+                DockTab("Code", screen == Screen.Editor, Modifier.weight(1f)) { vm.go(Screen.Editor) }
+                DockTab("Design", screen == Screen.Design, Modifier.weight(1f)) { vm.go(Screen.Design) }
+                DockTab("Term", screen == Screen.Terminal, Modifier.weight(1f)) { vm.go(Screen.Terminal) }
+                DockTab("Build", screen == Screen.Build, Modifier.weight(1f)) { vm.go(Screen.Build) }
             }
         }
     }
 }
 
 @Composable
-private fun NavItem(label: String, active: Boolean, onClick: () -> Unit) {
+private fun DockTab(label: String, active: Boolean, modifier: Modifier, onClick: () -> Unit) {
     Column(
-        modifier = Modifier
-            .width(60.dp)
-            .clip(RoundedCornerShape(8.dp))
-            .background(if (active) Elevated else Bg)
-            .clickable(onClick = onClick)
-            .padding(vertical = 10.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Text(label.take(1), color = if (active) Accent else Muted, fontSize = 13.sp, fontWeight = FontWeight.Medium)
-        Text(label, color = if (active) Fg else Muted, fontSize = 10.sp)
-    }
-}
-
-@Composable
-private fun MobileTab(label: String, active: Boolean, modifier: Modifier, onClick: () -> Unit) {
-    Box(
         modifier = modifier
             .fillMaxHeight()
             .clickable(onClick = onClick),
-        contentAlignment = Alignment.Center,
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
     ) {
-        Text(label, color = if (active) Accent else Muted, fontSize = 11.sp, fontWeight = FontWeight.Medium)
+        Box(
+            Modifier
+                .width(18.dp)
+                .height(2.dp)
+                .background(if (active) Accent else Bg),
+        )
+        Spacer(Modifier.height(6.dp))
+        Text(label, color = if (active) Fg else Muted, fontSize = 12.sp, fontWeight = if (active) FontWeight.Medium else FontWeight.Normal)
     }
 }
 
@@ -207,114 +249,61 @@ private fun HomeScreen(vm: XideViewModel) {
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(20.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Text("NATIVE · THIS PHONE", style = MaterialTheme.typography.labelSmall)
-        Text(
-            if (projects.isEmpty()) "Start here." else "On this phone.",
-            style = MaterialTheme.typography.headlineLarge,
-        )
-        Text(
-            "This is the phone app. Edit here. Download SDK once, then Assemble builds an APK on this device — no other computer.",
-            color = Muted,
-            fontSize = 14.sp,
-            lineHeight = 22.sp,
-        )
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            PrimaryBtn(if (toolchain.ready) "SDK ready" else "Download SDK") { vm.downloadSdk() }
-            GhostBtn("Open projects") { vm.go(Screen.Projects) }
+        if (!toolchain.ready) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(Elevated)
+                    .clickable { vm.downloadSdk() }
+                    .padding(14.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text(if (job.phase == "running") "Downloading SDK" else "SDK needed to build", color = Fg, fontSize = 14.sp)
+                    Text("One download, about 3 GB. Editing works without it.", color = Subtle, fontSize = 12.sp)
+                }
+                Text(if (job.phase == "running") "…" else "Get", color = Accent, fontSize = 14.sp)
+            }
         }
+        Text("NEW", style = MaterialTheme.typography.labelSmall)
         Card {
-            Text("NEW PROJECT", style = MaterialTheme.typography.labelSmall)
-            Spacer(Modifier.height(8.dp))
-            Field(name) { vm.setDraftName(it) }
+            Field(name, "Project name") { vm.setDraftName(it) }
             Spacer(Modifier.height(10.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
                 TemplateId.entries.forEach { t ->
                     Chip(t.label, t == template) { vm.setDraftTemplate(t) }
                 }
             }
-            Spacer(Modifier.height(6.dp))
+            Spacer(Modifier.height(8.dp))
             Text(template.hint, color = Subtle, fontSize = 12.sp)
             Spacer(Modifier.height(12.dp))
             PrimaryBtn("Create") { vm.create() }
         }
-        Card {
-            Text("SDK", style = MaterialTheme.typography.labelSmall)
-            Spacer(Modifier.height(8.dp))
-            val tone = when {
-                toolchain.ready -> Ok
-                job.phase == "running" -> Warn
-                toolchain.blocked != null -> Danger
-                else -> Muted
-            }
-            Text(
-                when {
-                    toolchain.ready -> "Ready · ${toolchain.labels.joinToString(" · ")}"
-                    job.phase == "running" -> job.detail.ifBlank { job.title }
-                    toolchain.blocked != null -> toolchain.blocked!!
-                    else -> "Not installed. About 3 GB, Wi-Fi, ARM64 phone."
-                },
-                color = tone,
-                fontSize = 14.sp,
-            )
-        }
-        if (projects.isNotEmpty()) {
-            Card {
-                Text("RECENT", style = MaterialTheme.typography.labelSmall)
-                projects.take(4).forEach { p ->
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { vm.open(p.id); vm.go(Screen.Editor) }
-                            .padding(vertical = 10.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        Column {
-                            Text(p.name, color = Fg, fontSize = 14.sp)
-                            Text(p.template.label, color = Subtle, fontSize = 12.sp)
-                        }
-                        Text("Open", color = Accent, fontSize = 12.sp)
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun ProjectsScreen(vm: XideViewModel) {
-    val projects by vm.projects.collectAsState()
-    val current by vm.currentId.collectAsState()
-    Column(Modifier.fillMaxSize().padding(20.dp)) {
-        Text("PROJECTS", style = MaterialTheme.typography.labelSmall)
-        Text("On this phone", style = MaterialTheme.typography.headlineMedium)
-        Spacer(Modifier.height(12.dp))
+        Text(if (projects.isEmpty()) "NOTHING HERE YET" else "ON THIS PHONE", style = MaterialTheme.typography.labelSmall)
         if (projects.isEmpty()) {
-            Text("No projects yet. Create one from Home.", color = Muted, fontSize = 14.sp)
-        } else {
-            LazyColumn {
-                items(projects, key = { it.id }) { p ->
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 4.dp)
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(if (p.id == current) Elevated else Surface)
-                            .border(1.dp, Border, RoundedCornerShape(8.dp))
-                            .clickable { vm.open(p.id); vm.go(Screen.Editor) }
-                            .padding(14.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Column {
-                            Text(p.name, color = Fg, fontSize = 15.sp)
-                            Text("${p.template.label} · ${p.id}", color = Subtle, fontSize = 12.sp)
-                        }
-                        Text("Edit", color = Accent, fontSize = 12.sp)
-                    }
+            Text("Create a project above. It opens in the editor.", color = Muted, fontSize = 14.sp)
+        }
+        projects.forEach { p ->
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(Surface)
+                    .border(1.dp, Border, RoundedCornerShape(10.dp))
+                    .clickable { vm.open(p.id); vm.go(Screen.Editor) }
+                    .padding(14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text(p.name, color = Fg, fontSize = 16.sp, fontWeight = FontWeight.Medium)
+                    Text(p.template.label, color = Subtle, fontSize = 12.sp)
                 }
+                Text("Open", color = Accent, fontSize = 13.sp)
             }
         }
     }
@@ -325,6 +314,7 @@ private fun EditorScreen(vm: XideViewModel) {
     val files by vm.files.collectAsState()
     val active by vm.activeFile.collectAsState()
     val content by vm.content.collectAsState()
+    val dirty by vm.dirty.collectAsState()
     val project = vm.current()
     var newPath by remember { mutableStateOf("") }
     var showNew by remember { mutableStateOf(false) }
@@ -333,7 +323,7 @@ private fun EditorScreen(vm: XideViewModel) {
         Column(Modifier.fillMaxSize().padding(20.dp), verticalArrangement = Arrangement.Center) {
             Text("Open a project first.", color = Muted)
             Spacer(Modifier.height(12.dp))
-            PrimaryBtn("Projects") { vm.go(Screen.Projects) }
+            PrimaryBtn("Projects") { vm.go(Screen.Home) }
         }
         return
     }
@@ -342,34 +332,24 @@ private fun EditorScreen(vm: XideViewModel) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(project.name, color = Fg, fontSize = 14.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f), maxLines = 1)
-            GhostBtn("Save") { vm.save() }
-            GhostBtn("Assemble") { vm.assemble() }
-        }
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
                 .horizontalScroll(rememberScrollState())
                 .padding(horizontal = 12.dp),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             files.forEach { path ->
-                Chip(path.substringAfterLast('/'), path == active) { vm.openFile(path) }
+                val short = path.substringAfterLast('/')
+                Chip(short, path == active) { vm.openFile(path) }
             }
-            Chip("+ file", showNew) { showNew = !showNew }
+            Chip("+", showNew) { showNew = !showNew }
         }
         if (showNew) {
             Row(
-                modifier = Modifier.padding(12.dp),
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Box(Modifier.weight(1f)) {
-                    Field(newPath, placeholder = "app/src/main/java/Hello.kt") { newPath = it }
+                    Field(newPath, placeholder = "src/Hello.kt") { newPath = it }
                 }
                 PrimaryBtn("Add") {
                     if (newPath.isNotBlank()) {
@@ -380,20 +360,37 @@ private fun EditorScreen(vm: XideViewModel) {
                 }
             }
         }
-        Text(
-            active ?: "No file",
-            color = Subtle,
-            fontSize = 11.sp,
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-        )
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                active ?: "No file",
+                color = Subtle,
+                fontSize = 11.sp,
+                maxLines = 1,
+                modifier = Modifier.weight(1f),
+            )
+            Text(
+                if (dirty) "Save" else "Saved",
+                color = if (dirty) AccentFg else Subtle,
+                fontSize = 12.sp,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(if (dirty) Accent else Elevated)
+                    .clickable { vm.save() }
+                    .padding(horizontal = 10.dp, vertical = 4.dp),
+            )
+        }
         Box(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()
-                .padding(horizontal = 8.dp, vertical = 4.dp)
+                .padding(horizontal = 8.dp)
                 .clip(RoundedCornerShape(8.dp))
                 .background(Surface)
-                .border(1.dp, Border, RoundedCornerShape(8.dp))
                 .padding(10.dp),
         ) {
             val scroll = rememberScrollState()
@@ -412,12 +409,7 @@ private fun EditorScreen(vm: XideViewModel) {
                     .verticalScroll(scroll),
             )
         }
-        Row(
-            modifier = Modifier.padding(12.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            GhostBtn("Delete project") { vm.deleteCurrent() }
-        }
+        Spacer(Modifier.height(8.dp))
     }
 }
 
@@ -527,6 +519,9 @@ private fun SettingsScreen(vm: XideViewModel) {
             PrimaryBtn(
                 if (job.phase == "running") "Working…" else if (toolchain.ready) "Re-check SDK" else "Download SDK",
             ) { vm.downloadSdk() }
+        }
+        if (vm.current() != null) {
+            GhostBtn("Delete this project") { vm.deleteCurrent() }
         }
         Card {
             Text("WHAT THIS APP IS", style = MaterialTheme.typography.labelSmall)

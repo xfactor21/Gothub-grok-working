@@ -48,6 +48,17 @@ class XideViewModel(app: Application) : AndroidViewModel(app) {
     val draftTemplate: StateFlow<TemplateId> = _draftTemplate
     private val _status = MutableStateFlow("Native · this phone")
     val status: StateFlow<String> = _status
+    private val _dirty = MutableStateFlow(false)
+    val dirty: StateFlow<Boolean> = _dirty
+
+    fun closeProject() {
+        _currentId.value = null
+        _files.value = emptyList()
+        _activeFile.value = null
+        _content.value = ""
+        _dirty.value = false
+        _screen.value = Screen.Home
+    }
 
     fun go(s: Screen) {
         _screen.value = s
@@ -79,6 +90,7 @@ class XideViewModel(app: Application) : AndroidViewModel(app) {
         if (first != null) openFile(first) else {
             _activeFile.value = null
             _content.value = ""
+            _dirty.value = false
         }
         _status.value = repo.get(id)?.name ?: id
     }
@@ -87,16 +99,20 @@ class XideViewModel(app: Application) : AndroidViewModel(app) {
         val id = _currentId.value ?: return
         _activeFile.value = path
         _content.value = repo.read(id, path)
+        _dirty.value = false
     }
 
     fun setContent(v: String) {
+        if (v == _content.value) return
         _content.value = v
+        _dirty.value = true
     }
 
     fun save() {
         val id = _currentId.value ?: return
         val path = _activeFile.value ?: return
         repo.write(id, path, _content.value)
+        _dirty.value = false
         _status.value = "Saved $path"
     }
 
