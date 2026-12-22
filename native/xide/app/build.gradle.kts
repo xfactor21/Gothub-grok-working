@@ -38,8 +38,8 @@ android {
     packaging {
         jniLibs {
             useLegacyPackaging = true
-            // Bundled tools are ET_EXEC executables, not shared libraries:
-            // never let AGP strip them.
+            doNotStrip += "**/libaapt2.so"
+            doNotStrip += "**/libzipalign.so"
         }
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
