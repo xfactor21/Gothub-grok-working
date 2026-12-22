@@ -36,7 +36,12 @@ android {
     // shown in the UI; bump versionName/versionCode above only.
     buildFeatures { compose = true; buildConfig = true }
     packaging {
-        jniLibs { useLegacyPackaging = true }
+        jniLibs {
+            useLegacyPackaging = true
+            // Bundled tools are ET_EXEC executables, not shared libraries:
+            // never let AGP strip them.
+            doNotStrip += listOf("**/libaapt2.so", "**/libzipalign.so")
+        }
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
         }
