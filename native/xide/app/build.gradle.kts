@@ -126,10 +126,3 @@ tasks.register("bundleNativeTools") {
     }
 }
 tasks.named("preBuild") { dependsOn("bundleNativeTools") }
-tasks.configureEach {
-    if ((name.contains("NativeLibs") && name != "bundleNativeTools") ||
-        name.startsWith("package")
-    ) {
-        dependsOn("bundleNativeTools")
-    }
-}
