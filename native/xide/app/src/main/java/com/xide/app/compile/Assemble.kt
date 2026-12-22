@@ -75,7 +75,21 @@ object Assemble {
         }
 
         val nativeAapt2 = HostExec.nativeTool(ctx, "libaapt2.so")
-        val aapt = nativeAapt2 ?: Toolchain.findAapt2(sdk)
+        if (nativeAapt2 == null) {
+            // SDK aapt2 is ET_EXEC: W^X blocks exec from app data,
+            // linker64 rejects it ("unexpected e_type: 2"), and this
+            // phone rejects memfd exec. Without the bundled copy the
+            // build cannot pass processDebugResources, so fail fast
+            // instead of burning minutes in Gradle.
+            LogBus.job(
+                "failed",
+                "Assemble blocked",
+                "Bundled ARM64 aapt2 (libaapt2.so) missing from this xIDE build. " +
+                    "Install xIDE 9.10 or newer, which bundles it.",
+            )
+            return
+        }
+        val aapt = nativeAapt2
         if (aapt != null) {
             try {
                 // Bundled aapt2 execs directly from nativeLibraryDir.
@@ -146,7 +160,7 @@ object Assemble {
             }
             // AGP downloads an x86_64 aapt2 from Maven unless overridden;
             // point it at the ARM64 aapt2 bundled in this APK instead.
-            val overrideAapt2 = nativeAapt2 ?: Toolchain.findAapt2(sdk)
+            val overrideAapt2 = nativeAapt2
             if (overrideAapt2 != null) {
                 gradleArgs += "-Pandroid.aapt2FromMavenOverride=${overrideAapt2.absolutePath}"
             }
