@@ -127,6 +127,7 @@ tasks.register("bundleNativeTools") {
 tasks.named("preBuild") { dependsOn("bundleNativeTools") }
 tasks.configureEach {
     if ((name.contains("NativeLibs") && name != "bundleNativeTools") ||
+        name.contains("JniLib") || name.contains("NativeSymbol") ||
         name.startsWith("package")
     ) {
         dependsOn("bundleNativeTools")
