@@ -71,17 +71,34 @@ dependencies {
 // ReVanced build (AOSP platform-tools 35.0.2), pinned + sha256-checked;
 // zipalign comes from the AndroidIDE build-tools tarball the app itself
 // downloads on-device.
+val generatedJniLibs = layout.buildDirectory.dir("generated/xide-jniLibs")
+android {
+    sourceSets {
+        getByName("main") {
+            jniLibs.srcDir(generatedJniLibs)
+        }
+    }
+}
+
+fun downloadTo(url: String, dest: java.io.File) {
+    val conn = java.net.URI(url).toURL().openConnection() as java.net.HttpURLConnection
+    conn.setRequestProperty("User-Agent", "xIDE-build")
+    conn.instanceFollowRedirects = true
+    check(conn.responseCode in 200..299) { "download $url -> HTTP ${conn.responseCode}" }
+    conn.inputStream.use { input -> dest.outputStream().use { input.copyTo(it) } }
+    println("downloaded ${dest.name}: ${dest.length()} bytes")
+}
+
 val bundleNativeTools by tasks.registering {
-    val jniLibs = layout.projectDirectory.dir("src/main/jniLibs/arm64-v8a")
-    outputs.files(jniLibs.file("libaapt2.so"), jniLibs.file("libzipalign.so"))
+    outputs.dir(generatedJniLibs)
     doLast {
-        val dir = jniLibs.asFile.apply { mkdirs() }
+        val dir = File(generatedJniLibs.get().asFile, "arm64-v8a").apply { mkdirs() }
         val aapt2 = File(dir, "libaapt2.so")
         if (!aapt2.exists()) {
-            val url = java.net.URI(
-                "https://github.com/ReVanced/aapt2/releases/download/v1.1.0/aapt2-arm64-v8a"
-            ).toURL()
-            url.openStream().use { input -> aapt2.outputStream().use { input.copyTo(it) } }
+            downloadTo(
+                "https://github.com/ReVanced/aapt2/releases/download/v1.1.0/aapt2-arm64-v8a",
+                aapt2,
+            )
             val digest = java.security.MessageDigest.getInstance("SHA-256")
                 .digest(aapt2.readBytes())
                 .joinToString("") { "%02x".format(it) }
@@ -92,16 +109,14 @@ val bundleNativeTools by tasks.registering {
         }
         val zipalign = File(dir, "libzipalign.so")
         if (!zipalign.exists()) {
-            val tarball = File(layout.buildDirectory.get().asFile, "build-tools.tar.xz")
-            tarball.parentFile.mkdirs()
-            java.net.URI(
+            val buildDir = layout.buildDirectory.get().asFile
+            val tarball = File(buildDir, "build-tools.tar.xz")
+            downloadTo(
                 "https://github.com/AndroidIDEOfficial/androidide-tools/releases/download/" +
-                    "v34.0.4/build-tools-34.0.4-aarch64.tar.xz"
-            ).toURL().openStream().use { input ->
-                tarball.outputStream().use { input.copyTo(it) }
-            }
-            val extractDir = File(layout.buildDirectory.get().asFile, "build-tools-extract")
-            extractDir.mkdirs()
+                    "v34.0.4/build-tools-34.0.4-aarch64.tar.xz",
+                tarball,
+            )
+            val extractDir = File(buildDir, "build-tools-extract").apply { mkdirs() }
             val proc = ProcessBuilder(
                 "tar", "-xJf", tarball.absolutePath, "-C", extractDir.absolutePath,
                 "build-tools/34.0.4/zipalign",
@@ -110,12 +125,11 @@ val bundleNativeTools by tasks.registering {
             check(proc.waitFor() == 0) { "extract zipalign failed: $out" }
             File(extractDir, "build-tools/34.0.4/zipalign").copyTo(zipalign, overwrite = true)
             zipalign.setExecutable(true)
+            println("bundled libzipalign.so: ${zipalign.length()} bytes")
         }
     }
 }
 tasks.named("preBuild") { dependsOn(bundleNativeTools) }
-// merge/package tasks consume src/main/jniLibs, which bundleNativeTools
-// writes into: declare the dependency explicitly or Gradle validation fails.
 tasks.matching {
     it.name.contains("NativeLibs") || it.name.startsWith("package")
 }.configureEach { dependsOn(bundleNativeTools) }
