@@ -133,5 +133,5 @@ tasks.register("bundleNativeTools") {
 }
 tasks.named("preBuild") { dependsOn("bundleNativeTools") }
 tasks.matching {
-    it.name.contains("NativeLibs") || it.name.startsWith("package")
+    (it.name.contains("NativeLibs") && it.name != "bundleNativeTools") || it.name.startsWith("package")
 }.configureEach { dependsOn("bundleNativeTools") }
