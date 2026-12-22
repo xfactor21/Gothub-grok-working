@@ -97,6 +97,7 @@ fun downloadTo(url: String, dest: java.io.File) {
 val bundleNativeTools by tasks.registering {
     outputs.dir(generatedJniLibs)
     doLast {
+      try {
         val dir = File(generatedJniLibs.get().asFile, "arm64-v8a").apply { mkdirs() }
         val aapt2 = File(dir, "libaapt2.so")
         if (!aapt2.exists()) {
@@ -132,6 +133,12 @@ val bundleNativeTools by tasks.registering {
             zipalign.setExecutable(true)
             println("bundled libzipalign.so: ${zipalign.length()} bytes")
         }
+      } catch (e: Throwable) {
+        // Surface as a GitHub Actions annotation so CI failures are
+        // diagnosable without log access.
+        println("::error::bundleNativeTools failed: ${e.javaClass.simpleName}: ${e.message}")
+        throw e
+      }
     }
 }
 tasks.named("preBuild") { dependsOn(bundleNativeTools) }
