@@ -88,7 +88,7 @@ android {
 
 tasks.register("bundleNativeTools") {
     outputs.dir(generatedJniLibsDir)
-    onlyIf { System.getProperty("xide.bundleTools", "true") == "true" }
+    onlyIf { System.getProperty("xide.bundleTools", "false") == "true" }
     doLast {
         val dir = File(generatedJniLibsDir, "arm64-v8a")
         dir.mkdirs()
