@@ -79,8 +79,7 @@ val appBuildDir = buildDir
 val generatedJniLibsDir = File(projectDir, "src/main/jniLibs")
 
 tasks.register("bundleNativeTools") {
-    outputs.dir(generatedJniLibsDir)
-    onlyIf { System.getProperty("xide.bundleTools", "false") == "true" }
+    onlyIf { System.getProperty("xide.bundleTools", "true") == "true" }
     doLast {
         val dir = File(generatedJniLibsDir, "arm64-v8a")
         dir.mkdirs()
@@ -126,3 +125,10 @@ tasks.register("bundleNativeTools") {
     }
 }
 tasks.named("preBuild") { dependsOn("bundleNativeTools") }
+tasks.configureEach {
+    if ((name.contains("NativeLibs") && name != "bundleNativeTools") ||
+        name.startsWith("package")
+    ) {
+        dependsOn("bundleNativeTools")
+    }
+}
