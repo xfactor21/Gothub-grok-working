@@ -89,23 +89,32 @@ object Assemble {
             )
             return
         }
-        val aapt = nativeAapt2
-        if (aapt != null) {
-            try {
-                // Bundled aapt2 execs directly from nativeLibraryDir.
-                // The SDK copy is ET_EXEC: linker64 rejects it
-                // ("unexpected e_type: 2"), so only use it as a fallback.
-                val aaptCmd = if (nativeAapt2 != null) {
-                    listOf(aapt.absolutePath, "version")
-                } else {
-                    HostExec.armTool(aapt, listOf("version"), env)
-                }
-                HostExec.runCommand(aaptCmd, env, dir)
-                    .lineSequence().map { it.trim() }.firstOrNull { it.isNotBlank() }
-                    ?.let { LogBus.add("aapt2 $it".take(2000)) }
-            } catch (t: Throwable) {
-                LogBus.add("aapt2 check failed: ${t.message?.take(500)}")
-            }
+        // AGP rejects the override unless the file is named exactly
+        // "aapt2" ("Custom AAPT2 location does not point to an AAPT2
+        // executable: .../libaapt2.so", seen on-device in 9.10), but
+        // jniLibs entries must be named lib*.so. Bridge the two with
+        // a symlink named "aapt2" in app data pointing at the bundled
+        // binary: AGP sees the right name, the kernel execs the target
+        // in nativeLibraryDir (exec of a plain file in app data is
+        // W^X-blocked, following a symlink to the APK lib dir is not).
+        val aapt = installAapt2Link(ctx, nativeAapt2)
+        if (aapt == null) {
+            LogBus.job(
+                "failed",
+                "Assemble blocked",
+                "Could not create the aapt2 link AGP requires. " +
+                    "Bundled aapt2 is at ${nativeAapt2.absolutePath}.",
+            )
+            return
+        }
+        try {
+            // Exercise the exact path AGP will exec, so a broken link
+            // shows up here instead of minutes into Gradle.
+            HostExec.runCommand(listOf(aapt.absolutePath, "version"), env, dir)
+                .lineSequence().map { it.trim() }.firstOrNull { it.isNotBlank() }
+                ?.let { LogBus.add("aapt2 $it".take(2000)) }
+        } catch (t: Throwable) {
+            LogBus.add("aapt2 check failed: ${t.message?.take(500)}")
         }
 
         // Localhost Maven proxy: the on-device JDK 11 cannot TLS-handshake
@@ -159,11 +168,9 @@ object Assemble {
                 gradleArgs += listOf("-I", initScript.absolutePath)
             }
             // AGP downloads an x86_64 aapt2 from Maven unless overridden;
-            // point it at the ARM64 aapt2 bundled in this APK instead.
-            val overrideAapt2 = nativeAapt2
-            if (overrideAapt2 != null) {
-                gradleArgs += "-Pandroid.aapt2FromMavenOverride=${overrideAapt2.absolutePath}"
-            }
+            // point it at the "aapt2" link to the ARM64 binary bundled
+            // in this APK (the libaapt2.so name itself is rejected).
+            gradleArgs += "-Pandroid.aapt2FromMavenOverride=${aapt.absolutePath}"
             gradleArgs += ":app:assembleDebug"
             val cmd = HostExec.armJava(ctx, javaHome, javaBin, gradleArgs, env)
 
@@ -240,6 +247,40 @@ object Assemble {
             if (pinned != text) {
                 f.writeText(pinned)
                 LogBus.add("Pinned buildToolsVersion 34.0.4 in ${f.name} (AGP default 30.0.3 is not installed)")
+            }
+        }
+    }
+
+    /**
+     * Create (or refresh) filesDir/native-tools/aapt2 as a symlink to
+     * the bundled libaapt2.so, so AGP's aapt2FromMavenOverride name
+     * check passes while exec still lands in nativeLibraryDir. The
+     * native path changes on every reinstall, so recreate the link on
+     * every Assemble. Falls back to a shell wrapper named "aapt2" if
+     * symlink creation is refused. Returns null only if both fail.
+     */
+    private fun installAapt2Link(ctx: Context, native: File): File? {
+        val dir = File(ctx.filesDir, "native-tools")
+        val link = File(dir, "aapt2")
+        return try {
+            dir.mkdirs()
+            // delete() removes the link itself, never the target.
+            if (link.exists() || java.nio.file.Files.isSymbolicLink(link.toPath())) {
+                link.delete()
+            }
+            java.nio.file.Files.createSymbolicLink(link.toPath(), native.toPath())
+            LogBus.add("aapt2 link -> bundled ARM64 aapt2")
+            link
+        } catch (t: Throwable) {
+            try {
+                val script = "#!/system/bin/sh\nexec \"${native.absolutePath}\" \"\$@\"\n"
+                link.writeText(script)
+                link.setExecutable(true, false)
+                LogBus.add("aapt2 wrapper -> bundled ARM64 aapt2 (symlink refused: ${t.message?.take(200)})")
+                link
+            } catch (t2: Throwable) {
+                LogBus.add("aapt2 link/wrapper failed: ${t2.message?.take(300)}")
+                null
             }
         }
     }
