@@ -1,3 +1,4 @@
+println("::warning::xIDE build script evaluated")
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
