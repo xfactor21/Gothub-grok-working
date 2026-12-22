@@ -36,6 +36,7 @@ object Installer {
         }
         val root = Toolchain.root(ctx)
         val cache = File(root, "cache").also { it.mkdirs() }
+        repairSdk(ctx)
 
         when (abi) {
             "aarch64", "arm" -> {
@@ -74,13 +75,15 @@ object Installer {
             else -> null
         }
         if (ptUrl != null) {
+            val ptTmp = File(cache, "platform-tools-extract")
             fetchExtract(
                 ctx, cache, "platform-tools.tar.xz", ptUrl,
-                File(Toolchain.sdkHome(ctx), "platform-tools"),
+                ptTmp,
                 tarxz = true,
-                skipIf = { File(it, "adb").exists() || File(it, "adb.exe").exists() },
+                skipIf = { File(Toolchain.sdkHome(ctx), "platform-tools/adb").exists() },
                 "platform-tools",
             )
+            placeNamed(ptTmp, File(Toolchain.sdkHome(ctx), "platform-tools"), "adb")
         }
 
         fetchExtract(
@@ -103,6 +106,7 @@ object Installer {
         Archives.chmodTree(Toolchain.jdkHome(ctx))
         Archives.chmodTree(Toolchain.sdkHome(ctx))
         Archives.chmodTree(Toolchain.gradleHome(ctx))
+        repairSdk(ctx)
 
         val status = Toolchain.probe(ctx)
         if (status.ready) {
@@ -115,6 +119,82 @@ object Installer {
                 if (!status.androidJar) add("android.jar")
             }
             LogBus.job("failed", "SDK incomplete", status.blocked ?: "Missing: ${missing.joinToString(" · ")}")
+        }
+    }
+
+    /**
+     * Repair an existing SDK install in place, no re-download:
+     *  - flatten nested layouts the archives produce (android-sdk/android-sdk,
+     *    platform-tools/platform-tools, platforms/android-33/android-33), which
+     *    made AGP report "inconsistent location" for patcher/platforms/tools;
+     *  - write accepted SDK license hashes. Without them AGP tries to
+     *    auto-install its default build-tools (30.0.3 for AGP 7.4.2) and
+     *    fails on "licences have not been accepted" even though 34.0.4 is
+     *    already installed. Templates also pin buildToolsVersion=34.0.4.
+     */
+    fun repairSdk(ctx: Context) {
+        val sdk = Toolchain.sdkHome(ctx)
+        if (!sdk.exists()) return
+        flatten(File(sdk, "android-sdk"), sdk)
+        flatten(File(sdk, "platform-tools/platform-tools"), File(sdk, "platform-tools"))
+        flatten(File(sdk, "platforms/android-33/android-33"), File(sdk, "platforms/android-33"))
+        writeLicenses(sdk)
+    }
+
+    private fun flatten(nested: File, parent: File) {
+        if (!nested.isDirectory) return
+        nested.listFiles()?.forEach { child ->
+            val dest = File(parent, child.name)
+            when {
+                !dest.exists() -> {
+                    if (!child.renameTo(dest)) {
+                        child.copyRecursively(dest, overwrite = false)
+                        child.deleteRecursively()
+                    }
+                }
+                child.isDirectory && dest.isDirectory -> {
+                    flatten(child, dest)
+                    child.delete()
+                }
+                else -> child.deleteRecursively()
+            }
+        }
+        nested.delete()
+    }
+
+    private fun writeLicenses(sdk: File) {
+        val dir = File(sdk, "licenses").also { it.mkdirs() }
+        // Standard accepted-license hashes sdkmanager writes after --licenses.
+        val licenses = mapOf(
+            "android-sdk-license" to listOf(
+                "8933bad161af4178b1185d1a37fbf41ea5269c55",
+                "d56f5187479451eabf01fb78af6dfcb131a6481e",
+                "24333f8a63b6825ea9c5514f83c2829b004d1fee",
+            ),
+            "android-sdk-preview-license" to listOf(
+                "84831b9409646a918e30573bab4c9c91346d8abd",
+            ),
+            "android-googletv-license" to listOf(
+                "d975f751698a77b662f1254ddbeed3901e976f5a",
+            ),
+            "android-googlexr-license" to listOf(
+                "84831b9409646a918e30573bab4c9c91346d8abd",
+            ),
+            "google-gdk-license" to listOf(
+                "33b6a2b64607f11b759f320ef9dff4ae5c47d97a",
+            ),
+            "intel-android-extra-license" to listOf(
+                "d975f751698a77b662f1254ddbeed3901e976f5a",
+            ),
+            "mips-android-sysimage-license" to listOf(
+                "e9acab5b5fbb5a73c68c515a9b2d450c2d8a5c9a",
+            ),
+        )
+        for ((name, hashes) in licenses) {
+            val f = File(dir, name)
+            val existing = if (f.exists()) f.readLines().map { it.trim() }.toSet() else emptySet()
+            val merged = (existing + hashes).filter { it.isNotBlank() }
+            f.writeText("\n" + merged.joinToString("\n") + "\n")
         }
     }
 

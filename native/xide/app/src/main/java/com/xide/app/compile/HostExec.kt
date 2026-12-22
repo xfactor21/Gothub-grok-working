@@ -26,6 +26,33 @@ object HostExec {
         }
     }
 
+    /** ELF e_type: 2 = ET_EXEC (non-PIE, linker64 refuses it), 3 = ET_DYN/PIE. */
+    fun elfType(file: File): Int {
+        return try {
+            file.inputStream().use { input ->
+                val b = ByteArray(18)
+                if (input.read(b) < 18) return 0
+                if (b[0] != 0x7f.toByte() || b[1] != 'E'.code.toByte()) return 0
+                (b[16].toInt() and 0xff) or ((b[17].toInt() and 0xff) shl 8)
+            }
+        } catch (_: Throwable) {
+            0
+        }
+    }
+
+    /**
+     * Tool bundled in the APK as a jniLib (libaapt2.so / libzipalign.so).
+     * Files in nativeLibraryDir may be exec'd directly by the kernel even
+     * when they are ET_EXEC, which is how ReVanced Manager ships aapt2;
+     * the same binary under app data cannot run: exec is W^X-blocked and
+     * linker64 rejects ET_EXEC with "unexpected e_type: 2".
+     */
+    fun nativeTool(ctx: Context, name: String): File? {
+        val dir = ctx.applicationInfo.nativeLibraryDir ?: return null
+        val file = File(dir, name)
+        return if (file.exists()) file else null
+    }
+
     fun runner(ctx: Context): File? {
         val dir = ctx.applicationInfo.nativeLibraryDir ?: return null
         val file = File(dir, "libxide-run.so")

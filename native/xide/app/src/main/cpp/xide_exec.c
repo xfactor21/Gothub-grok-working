@@ -59,6 +59,17 @@ static int should_wrap(const char* path) {
     return strncmp(path, "/data/", 6) == 0 || strncmp(path, "/mnt/", 5) == 0;
 }
 
+static int elf_type(const char* path) {
+    int fd = open(path, O_RDONLY | O_CLOEXEC);
+    unsigned char m[18];
+    int n;
+    if (fd < 0) return 0;
+    n = (int)read(fd, m, 18);
+    close(fd);
+    if (n < 18 || m[0] != 0x7f || m[1] != 'E' || m[2] != 'L' || m[3] != 'F') return 0;
+    return m[16] | (m[17] << 8);
+}
+
 static const char* linker_for(int cls) {
     if (cls == 32 && access("/system/bin/linker", X_OK) == 0) return "/system/bin/linker";
     return "/system/bin/linker64";
@@ -345,6 +356,14 @@ int execve(const char* path, char* const argv[], char* const envp[]) {
     if (cls == 0) {
         exec_script(path, argv, envp ? envp : environ);
         return -1;
+    }
+    /* ET_EXEC (2) tools such as the SDK aapt2/zipalign cannot be loaded
+       by linker64 ("unexpected e_type: 2"); only the kernel can start
+       them, so try a memfd exec first and fall back to the linker. */
+    if (elf_type(path) == 2) {
+        exec_memfd(path, argv, envp ? envp : environ);
+        fprintf(stderr, "xide: memfd exec %s failed errno %d (%s)\n",
+                path, errno, strerror(errno));
     }
     exec_via_linker(path, argv, envp);
     return -1;

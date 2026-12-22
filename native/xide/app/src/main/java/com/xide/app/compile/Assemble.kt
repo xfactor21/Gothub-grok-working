@@ -1,6 +1,7 @@
 package com.xide.app.compile
 
 import android.content.Context
+import com.xide.app.toolchain.Installer
 import com.xide.app.toolchain.LogBus
 import com.xide.app.toolchain.Toolchain
 import java.io.File
@@ -40,7 +41,14 @@ object Assemble {
             return
         }
         HostExec.prepareBins(ctx)
+        // Flatten nested SDK dirs + write accepted licenses on existing
+        // installs, and pin this project to the installed build-tools.
+        // AGP 7.4.2 otherwise demands its default 30.0.3, tries to
+        // auto-install it, and dies on unaccepted licenses.
+        Installer.repairSdk(ctx)
+        repairProjectBuildTools(dir)
         val sdk = File(sdkHomePath)
+        installZipalignWrapper(ctx, sdk)
         File(dir, "local.properties").writeText("sdk.dir=${sdk.absolutePath.replace("\\", "\\\\")}\n")
 
         val launcher = File(launcherPath)
@@ -66,10 +74,18 @@ object Assemble {
             return
         }
 
-        val aapt = Toolchain.findAapt2(sdk)
+        val nativeAapt2 = HostExec.nativeTool(ctx, "libaapt2.so")
+        val aapt = nativeAapt2 ?: Toolchain.findAapt2(sdk)
         if (aapt != null) {
             try {
-                val aaptCmd = HostExec.armTool(aapt, listOf("version"), env)
+                // Bundled aapt2 execs directly from nativeLibraryDir.
+                // The SDK copy is ET_EXEC: linker64 rejects it
+                // ("unexpected e_type: 2"), so only use it as a fallback.
+                val aaptCmd = if (nativeAapt2 != null) {
+                    listOf(aapt.absolutePath, "version")
+                } else {
+                    HostExec.armTool(aapt, listOf("version"), env)
+                }
                 HostExec.runCommand(aaptCmd, env, dir)
                     .lineSequence().map { it.trim() }.firstOrNull { it.isNotBlank() }
                     ?.let { LogBus.add("aapt2 $it".take(2000)) }
@@ -128,6 +144,11 @@ object Assemble {
             if (initScript != null) {
                 gradleArgs += listOf("-I", initScript.absolutePath)
             }
+            // AGP downloads an x86_64 aapt2 from Maven unless overridden;
+            // point it at the ARM64 aapt2 bundled in this APK instead.
+            if (nativeAapt2 != null) {
+                gradleArgs += "-Pandroid.aapt2FromMavenOverride=${nativeAapt2.absolutePath}"
+            }
             gradleArgs += ":app:assembleDebug"
             val cmd = HostExec.armJava(ctx, javaHome, javaBin, gradleArgs, env)
 
@@ -179,6 +200,58 @@ object Assemble {
                 it.stop()
             }
             initScript?.delete()
+        }
+    }
+
+    /** Pin existing projects to the build-tools xIDE actually installs. */
+    private fun repairProjectBuildTools(dir: File) {
+        val candidates = listOf(
+            File(dir, "app/build.gradle.kts"),
+            File(dir, "app/build.gradle"),
+        )
+        for (f in candidates) {
+            if (!f.exists()) continue
+            val text = f.readText()
+            val pinned = when {
+                text.contains("34.0.4") -> text
+                Regex("""buildToolsVersion\s*=?\s*["'][^"']+["']""").containsMatchIn(text) ->
+                    Regex("""buildToolsVersion\s*=?\s*["'][^"']+["']""")
+                        .replace(text, "buildToolsVersion = \"34.0.4\"")
+                text.contains("compileSdk") ->
+                    Regex("""(compileSdk(?:Version)?\s*=?\s*\d+)""")
+                        .replace(text, "$1\n                buildToolsVersion = \"34.0.4\"")
+                else -> text
+            }
+            if (pinned != text) {
+                f.writeText(pinned)
+                LogBus.add("Pinned buildToolsVersion 34.0.4 in ${f.name} (AGP default 30.0.3 is not installed)")
+            }
+        }
+    }
+
+    /**
+     * AGP execs zipalign from build-tools; that copy is ET_EXEC and cannot
+     * run from app data. Replace it with a tiny shell wrapper that execs
+     * the zipalign bundled in this APK's nativeLibraryDir.
+     */
+    private fun installZipalignWrapper(ctx: Context, sdk: File) {
+        val native = HostExec.nativeTool(ctx, "libzipalign.so") ?: return
+        val bt = File(sdk, "build-tools/34.0.4")
+        if (!bt.isDirectory) return
+        val zipalign = File(bt, "zipalign")
+        val backup = File(bt, "zipalign.elf-orig")
+        try {
+            if (zipalign.exists() && HostExec.elfType(zipalign) != 0 && !backup.exists()) {
+                zipalign.copyTo(backup, overwrite = false)
+            }
+            val script = "#!/system/bin/sh\nexec \"${native.absolutePath}\" \"\$@\"\n"
+            if (!zipalign.exists() || zipalign.readText() != script) {
+                zipalign.writeText(script)
+                zipalign.setExecutable(true, false)
+                LogBus.add("zipalign wrapper -> bundled ARM64 zipalign")
+            }
+        } catch (t: Throwable) {
+            LogBus.add("zipalign wrapper failed: ${t.message?.take(300)}")
         }
     }
 

@@ -55,6 +55,7 @@ object ProjectTemplates {
             android {
                 namespace = "$appId"
                 compileSdk = 33
+                buildToolsVersion = "34.0.4"
                 defaultConfig {
                     applicationId = "$appId"
                     minSdk = 26
@@ -179,6 +180,7 @@ object ProjectTemplates {
             android {
                 namespace = "$appId"
                 compileSdk = 33
+                buildToolsVersion = "34.0.4"
                 defaultConfig {
                     applicationId = "$appId"
                     minSdk = 26
