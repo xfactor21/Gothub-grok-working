@@ -249,7 +249,11 @@ class MavenProxy(
 
             // Stream to Gradle and tee into the disk cache (temp file first, so
             // an interrupted download never leaves a truncated "cached" file).
-            val tmp = cacheFile?.let { File(it.parentFile, it.name + ".part") }
+            // Unique temp name per thread: concurrent fetches of the same
+            // artifact must not interleave writes into one .part file.
+            val tmp = cacheFile?.let {
+                File(it.parentFile, it.name + "." + Thread.currentThread().id + ".part")
+            }
             var tmpOut: FileOutputStream? = null
             try {
                 if (tmp != null) {
@@ -324,8 +328,17 @@ class MavenProxy(
     }
 
     private fun upstreamUrl(rawPath: String): String? {
-        val path = rawPath.substringBefore('?')
-        val query = rawPath.substringAfter('?', "")
+        // Accept both origin-form (/maven-central/...) and absolute-form
+        // (http://127.0.0.1:port/maven-central/...) request targets.
+        val target = if (rawPath.startsWith("http://") || rawPath.startsWith("https://")) {
+            val afterScheme = rawPath.substringAfter("://")
+            val slash = afterScheme.indexOf('/')
+            if (slash < 0) "/" else afterScheme.substring(slash)
+        } else {
+            rawPath
+        }
+        val path = target.substringBefore('?')
+        val query = target.substringAfter('?', "")
         val suffix = if (query.isEmpty()) "" else "?$query"
         for ((prefix, base) in PREFIXES) {
             if (path == prefix || path.startsWith("$prefix/")) {
