@@ -1,18 +1,13 @@
+import java.net.HttpURLConnection
+import java.net.URI
+import java.security.MessageDigest
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
-gradle.buildFinished {
-    failure?.let {
-        val msg = generateSequence(it) { e -> e.cause }
-            .joinToString(" <- ") { e -> "${e.javaClass.simpleName}: ${e.message}" }
-            .replace("\n", " ")
-            .take(900)
-        println("::error::xIDE build failed: $msg")
-    }
-}
 
 android {
     namespace = "com.xide.app"
@@ -101,14 +96,14 @@ val bundleNativeTools = tasks.register("bundleNativeTools") {
         dir.mkdirs()
         val aapt2 = File(dir, "libaapt2.so")
         if (!aapt2.exists() || aapt2.length() < 1_000_000) {
-            val conn = java.net.URI(
+            val conn = URI(
                 "https://github.com/ReVanced/aapt2/releases/download/v1.1.0/aapt2-arm64-v8a"
-            ).toURL().openConnection() as java.net.HttpURLConnection
+            ).toURL().openConnection() as HttpURLConnection
             conn.setRequestProperty("User-Agent", "xIDE-build")
             conn.instanceFollowRedirects = true
             check(conn.responseCode in 200..299) { "aapt2 download HTTP ${conn.responseCode}" }
             conn.inputStream.use { input -> aapt2.outputStream().use { input.copyTo(it) } }
-            val digest = java.security.MessageDigest.getInstance("SHA-256")
+            val digest = MessageDigest.getInstance("SHA-256")
                 .digest(aapt2.readBytes())
                 .joinToString("") { "%02x".format(it) }
             check(digest == "7e5ae2e1f62fc24cab14072555ffd0a1a7e1ce27e82cc1008967b835b6d8df5b") {
@@ -119,10 +114,10 @@ val bundleNativeTools = tasks.register("bundleNativeTools") {
         val zipalign = File(dir, "libzipalign.so")
         if (!zipalign.exists() || zipalign.length() < 100_000) {
             val tarball = layout.buildDirectory.file("build-tools.tar.xz").get().asFile
-            val conn = java.net.URI(
+            val conn = URI(
                 "https://github.com/AndroidIDEOfficial/androidide-tools/releases/download/" +
                     "v34.0.4/build-tools-34.0.4-aarch64.tar.xz"
-            ).toURL().openConnection() as java.net.HttpURLConnection
+            ).toURL().openConnection() as HttpURLConnection
             conn.setRequestProperty("User-Agent", "xIDE-build")
             conn.instanceFollowRedirects = true
             check(conn.responseCode in 200..299) { "build-tools download HTTP ${conn.responseCode}" }
