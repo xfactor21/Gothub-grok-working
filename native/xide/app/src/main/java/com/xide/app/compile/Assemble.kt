@@ -146,8 +146,9 @@ object Assemble {
             }
             // AGP downloads an x86_64 aapt2 from Maven unless overridden;
             // point it at the ARM64 aapt2 bundled in this APK instead.
-            if (nativeAapt2 != null) {
-                gradleArgs += "-Pandroid.aapt2FromMavenOverride=${nativeAapt2.absolutePath}"
+            val overrideAapt2 = nativeAapt2 ?: Toolchain.findAapt2(sdk)
+            if (overrideAapt2 != null) {
+                gradleArgs += "-Pandroid.aapt2FromMavenOverride=${overrideAapt2.absolutePath}"
             }
             gradleArgs += ":app:assembleDebug"
             val cmd = HostExec.armJava(ctx, javaHome, javaBin, gradleArgs, env)
