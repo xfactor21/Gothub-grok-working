@@ -114,3 +114,8 @@ val bundleNativeTools by tasks.registering {
     }
 }
 tasks.named("preBuild") { dependsOn(bundleNativeTools) }
+// merge/package tasks consume src/main/jniLibs, which bundleNativeTools
+// writes into: declare the dependency explicitly or Gradle validation fails.
+tasks.matching {
+    it.name.contains("NativeLibs") || it.name.startsWith("package")
+}.configureEach { dependsOn(bundleNativeTools) }
