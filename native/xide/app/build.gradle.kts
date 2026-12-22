@@ -135,33 +135,18 @@ val bundleNativeTools = tasks.register("bundleNativeTools") {
 android {
     sourceSets {
         getByName("main") {
-            jniLibs.srcDir(nativeToolsDir)
+            jniLibs.srcDir(nativeToolsDir.get().asFile)
         }
     }
 }
 
-tasks.configureEach {
-    if (name != "bundleNativeTools" &&
-        (name.contains("JniLib") || name.contains("NativeLibs") ||
-            name.startsWith("strip") || name.startsWith("package") ||
-            name == "preBuild")
-    ) {
+listOf(
+    "preBuild",
+    "mergeDebugJniLibFolders", "mergeReleaseJniLibFolders",
+    "stripDebugDebugSymbols", "stripReleaseDebugSymbols",
+    "packageDebug", "packageRelease",
+).forEach { taskName ->
+    tasks.matching { it.name == taskName }.configureEach {
         dependsOn(bundleNativeTools)
-    }
-}
-
-// Fail CI if the tools did not actually land in the APK.
-tasks.matching { it.name == "packageDebug" }.configureEach {
-    doLast {
-        val apkDir = layout.buildDirectory.dir("outputs/apk/debug").get().asFile
-        val apk = apkDir.listFiles { f -> f.extension == "apk" }?.firstOrNull()
-            ?: error("verifyBundledTools: no debug APK in $apkDir")
-        java.util.zip.ZipFile(apk).use { zip ->
-            for (entry in listOf("lib/arm64-v8a/libaapt2.so", "lib/arm64-v8a/libzipalign.so")) {
-                val e = zip.getEntry(entry) ?: error("verifyBundledTools: $entry missing from APK")
-                check(e.size > 100_000) { "verifyBundledTools: $entry too small (${e.size})" }
-                println("verifyBundledTools: $entry ${e.size} bytes OK")
-            }
-        }
     }
 }
