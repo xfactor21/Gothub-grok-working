@@ -76,7 +76,8 @@ dependencies {
 // ReVanced build (AOSP platform-tools 35.0.2), pinned + sha256-checked;
 // zipalign comes from the AndroidIDE build-tools tarball the app itself
 // downloads on-device.
-val generatedJniLibsDir = File(buildDir, "generated/xide-jniLibs")
+val appBuildDir = buildDir
+val generatedJniLibsDir = File(appBuildDir, "generated/xide-jniLibs")
 android {
     sourceSets {
         getByName("main") {
@@ -87,6 +88,7 @@ android {
 
 tasks.register("bundleNativeTools") {
     outputs.dir(generatedJniLibsDir)
+    onlyIf { System.getProperty("xide.bundleTools", "true") == "true" }
     doLast {
         val dir = File(generatedJniLibsDir, "arm64-v8a")
         dir.mkdirs()
@@ -109,7 +111,7 @@ tasks.register("bundleNativeTools") {
         }
         val zipalign = File(dir, "libzipalign.so")
         if (!zipalign.exists()) {
-            val tarball = File(buildDir, "build-tools.tar.xz")
+            val tarball = File(appBuildDir, "build-tools.tar.xz")
             val conn = java.net.URI(
                 "https://github.com/AndroidIDEOfficial/androidide-tools/releases/download/" +
                     "v34.0.4/build-tools-34.0.4-aarch64.tar.xz"
@@ -118,7 +120,7 @@ tasks.register("bundleNativeTools") {
             conn.instanceFollowRedirects = true
             check(conn.responseCode in 200..299) { "build-tools download HTTP ${conn.responseCode}" }
             conn.inputStream.use { input -> tarball.outputStream().use { input.copyTo(it) } }
-            val extractDir = File(buildDir, "build-tools-extract")
+            val extractDir = File(appBuildDir, "build-tools-extract")
             extractDir.mkdirs()
             val proc = ProcessBuilder(
                 "tar", "-xJf", tarball.absolutePath, "-C", extractDir.absolutePath,
