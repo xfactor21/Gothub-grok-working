@@ -40,7 +40,6 @@ android {
             useLegacyPackaging = true
             // Bundled tools are ET_EXEC executables, not shared libraries:
             // never let AGP strip them.
-            doNotStrip += listOf("**/libaapt2.so", "**/libzipalign.so")
         }
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
@@ -77,18 +76,11 @@ dependencies {
 // zipalign comes from the AndroidIDE build-tools tarball the app itself
 // downloads on-device.
 val appBuildDir = buildDir
-val generatedJniLibsDir = File(appBuildDir, "generated/xide-jniLibs")
-android {
-    sourceSets {
-        getByName("main") {
-            jniLibs.srcDir(generatedJniLibsDir)
-        }
-    }
-}
+val generatedJniLibsDir = File(projectDir, "src/main/jniLibs")
 
 tasks.register("bundleNativeTools") {
     outputs.dir(generatedJniLibsDir)
-    onlyIf { System.getProperty("xide.bundleTools", "false") == "true" }
+    onlyIf { System.getProperty("xide.bundleTools", "true") == "true" }
     doLast {
         val dir = File(generatedJniLibsDir, "arm64-v8a")
         dir.mkdirs()
