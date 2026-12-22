@@ -27,6 +27,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -46,6 +47,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.xide.app.BuildConfig
 import com.xide.app.data.Screen
 import com.xide.app.data.TemplateId
 import com.xide.app.ui.theme.Accent
@@ -117,7 +119,7 @@ fun XideRoot(vm: XideViewModel) {
                 )
                 Text(
                     when {
-                        screen == Screen.Settings -> "v9.07"
+                        screen == Screen.Settings -> "v${BuildConfig.VERSION_NAME}"
                         inWorkspace -> screen.name
                         toolchain.ready -> "SDK ready"
                         else -> "SDK not installed"
@@ -417,11 +419,8 @@ private fun EditorScreen(vm: XideViewModel) {
 private fun BuildScreen(vm: XideViewModel) {
     val logs by vm.logs.collectAsState()
     val job by vm.job.collectAsState()
+    val shellRunning by vm.shellRunning.collectAsState()
     val toolchain by vm.toolchain.collectAsState()
-    val listState = rememberLazyListState()
-    LaunchedEffect(logs.size) {
-        if (logs.isNotEmpty()) listState.animateScrollToItem(logs.lastIndex)
-    }
     Column(Modifier.fillMaxSize().padding(16.dp)) {
         Text("BUILD", style = MaterialTheme.typography.labelSmall)
         Text(
@@ -451,37 +450,16 @@ private fun BuildScreen(vm: XideViewModel) {
             GhostBtn("Download SDK") { vm.downloadSdk() }
         }
         Spacer(Modifier.height(12.dp))
-        Box(
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(8.dp))
-                .background(Surface)
-                .border(1.dp, Border, RoundedCornerShape(8.dp)),
-        ) {
-            if (logs.isEmpty()) {
-                Text("No log yet.", color = Subtle, fontSize = 12.sp, modifier = Modifier.padding(12.dp))
-            } else {
-                LazyColumn(
-                    state = listState,
-                    contentPadding = PaddingValues(12.dp),
-                    modifier = Modifier.fillMaxSize(),
-                ) {
-                    items(logs.size) { i ->
-                        Text(
-                            logs[i],
-                            color = Muted,
-                            fontSize = 11.sp,
-                            fontFamily = FontFamily.Monospace,
-                            lineHeight = 16.sp,
-                        )
-                    }
-                }
-            }
-        }
+        // Copyable transcript + Copy all / Share + running/finished status bar.
+        LogTranscript(
+            logs = logs,
+            job = job,
+            shellRunning = shellRunning,
+            modifier = Modifier.weight(1f),
+            emptyText = "No log yet.",
+        )
     }
 }
-
 @Composable
 private fun SettingsScreen(vm: XideViewModel) {
     val toolchain by vm.toolchain.collectAsState()
@@ -510,7 +488,7 @@ private fun SettingsScreen(vm: XideViewModel) {
             Spacer(Modifier.height(4.dp))
             Text(
                 if (toolchain.ready) "Ready · ${toolchain.labels.joinToString(" · ")}"
-                else if (toolchain.blocked != null) toolchain.blocked!!
+                else if (toolchain.blocked != null) toolchain.blocked ?: ""
                 else "Missing: ${listOf("JDK" to toolchain.jdk, "Gradle" to toolchain.gradle, "aapt2" to toolchain.aapt2, "android.jar" to toolchain.androidJar).filter { !it.second }.joinToString(" · ") { it.first }}",
                 color = if (toolchain.ready) Ok else if (toolchain.blocked != null) Danger else Muted,
                 fontSize = 14.sp,
@@ -537,8 +515,12 @@ private fun SettingsScreen(vm: XideViewModel) {
             Card {
                 Text("LOG", style = MaterialTheme.typography.labelSmall)
                 Spacer(Modifier.height(8.dp))
-                logs.takeLast(40).forEach { line ->
-                    Text(line, color = Muted, fontSize = 11.sp, fontFamily = FontFamily.Monospace)
+                SelectionContainer {
+                    Column {
+                        logs.takeLast(40).forEach { line ->
+                            Text(line, color = Muted, fontSize = 11.sp, fontFamily = FontFamily.Monospace)
+                        }
+                    }
                 }
             }
         }

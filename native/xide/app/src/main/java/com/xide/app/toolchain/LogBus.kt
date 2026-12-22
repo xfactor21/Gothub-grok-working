@@ -14,6 +14,15 @@ object LogBus {
     private val _job = MutableStateFlow(com.xide.app.data.JobState())
     val job: StateFlow<com.xide.app.data.JobState> = _job
 
+    // Separate from the assemble/install job so a shell command never
+    // overwrites build state; the terminal spinner watches both.
+    private val _shellRunning = MutableStateFlow(false)
+    val shellRunning: StateFlow<Boolean> = _shellRunning
+
+    fun setShellRunning(running: Boolean) {
+        _shellRunning.value = running
+    }
+
     @Synchronized
     fun add(text: String) {
         val line = "${fmt.format(Date())}  $text"

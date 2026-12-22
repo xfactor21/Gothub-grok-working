@@ -42,6 +42,7 @@ class XideViewModel(app: Application) : AndroidViewModel(app) {
     val toolchain: StateFlow<ToolchainStatus> = _toolchain
     val logs: StateFlow<List<String>> = LogBus.lines
     val job: StateFlow<JobState> = LogBus.job
+    val shellRunning: StateFlow<Boolean> = LogBus.shellRunning
     private val _draftName = MutableStateFlow("Pulse")
     val draftName: StateFlow<String> = _draftName
     private val _draftTemplate = MutableStateFlow(TemplateId.AndroidCompose)

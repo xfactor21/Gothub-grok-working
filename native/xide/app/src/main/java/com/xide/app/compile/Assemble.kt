@@ -6,6 +6,7 @@ import com.xide.app.toolchain.Toolchain
 import java.io.File
 import java.io.InputStream
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 
 object Assemble {
     fun run(ctx: Context, projectId: String) {
@@ -18,17 +19,31 @@ object Assemble {
             LogBus.job("failed", "Assemble blocked", why)
             return
         }
-        val javaHome = File(tc.jdkHome!!)
+        // No !! on toolchain paths: if the SDK was deleted mid-run, fail clean
+        // with a readable message instead of crashing the service.
+        val jdkHomePath = tc.jdkHome
+        val sdkHomePath = tc.sdkHome
+        val launcherPath = tc.gradleLauncher
+        if (jdkHomePath == null || sdkHomePath == null || launcherPath == null) {
+            LogBus.job(
+                "failed",
+                "Assemble blocked",
+                "Toolchain incomplete (JDK, SDK, or Gradle launcher missing). " +
+                    "Open Settings and tap Download SDK to repair it.",
+            )
+            return
+        }
+        val javaHome = File(jdkHomePath)
         val javaBin = File(javaHome, "bin/java")
         if (!javaBin.exists()) {
             LogBus.job("failed", "Assemble blocked", "java missing at ${javaBin.path}")
             return
         }
         HostExec.prepareBins(ctx)
-        val sdk = File(tc.sdkHome!!)
+        val sdk = File(sdkHomePath)
         File(dir, "local.properties").writeText("sdk.dir=${sdk.absolutePath.replace("\\", "\\\\")}\n")
 
-        val launcher = File(tc.gradleLauncher!!)
+        val launcher = File(launcherPath)
         val env = mutableMapOf<String, String>()
         HostExec.fillEnv(ctx, env, javaHome, sdk)
         val mark = File(ctx.cacheDir, "shim-mark.txt")
@@ -39,7 +54,7 @@ object Assemble {
         try {
             val verCmd = HostExec.armJava(ctx, javaHome, javaBin, listOf("-version"), env)
             val ver = HostExec.runCommand(verCmd, env, dir)
-            ver.lineSequence().map { it.trim() }.firstOrNull { it.isNotBlank() }?.let { LogBus.add(it.take(400)) }
+            ver.lineSequence().map { it.trim() }.firstOrNull { it.isNotBlank() }?.let { LogBus.add(it.take(2000)) }
             if (mark.exists()) LogBus.add("exec shim loaded — child tools can start")
             else LogBus.add("exec shim did not load — aapt2 may still be blocked")
         } catch (t: Throwable) {
@@ -57,18 +72,48 @@ object Assemble {
                 val aaptCmd = HostExec.armTool(aapt, listOf("version"), env)
                 HostExec.runCommand(aaptCmd, env, dir)
                     .lineSequence().map { it.trim() }.firstOrNull { it.isNotBlank() }
-                    ?.let { LogBus.add("aapt2 $it".take(400)) }
+                    ?.let { LogBus.add("aapt2 $it".take(2000)) }
             } catch (t: Throwable) {
-                LogBus.add("aapt2 check failed: ${t.message?.take(300)}")
+                LogBus.add("aapt2 check failed: ${t.message?.take(500)}")
             }
         }
 
-        LogBus.add("Gradle assembleDebug — first run needs Wi-Fi")
-        val cmd = HostExec.armJava(
-            ctx,
-            javaHome,
-            javaBin,
-            listOf(
+        // Localhost Maven proxy: the on-device JDK 11 cannot TLS-handshake
+        // with Maven Central, but Android can. Gradle talks HTTP to
+        // 127.0.0.1 (ephemeral port, this assemble only); xIDE fetches the
+        // real artifacts over verified HTTPS and caches them on disk.
+        var proxy: MavenProxy? = null
+        var initScript: File? = null
+        try {
+            val started = MavenProxy(File(ctx.filesDir, "maven-cache")) { LogBus.add(it) }
+            started.start()
+            proxy = started
+            LogBus.add("Maven proxy on ${started.baseUrl} (loopback only, this build only)")
+            if (started.preflight()) {
+                LogBus.add("Maven proxy ok — kotlin-gradle-plugin POM fetched through Android TLS")
+            } else {
+                LogBus.add(
+                    "Maven proxy preflight did not return 200 — check Wi-Fi; " +
+                        "Gradle will still try through the proxy and cached artifacts may carry it",
+                )
+            }
+            initScript = File(ctx.cacheDir, "xide-maven-proxy.init.gradle").apply {
+                writeText(MavenProxy.initScript(started.baseUrl))
+            }
+        } catch (t: Throwable) {
+            LogBus.add(
+                "Maven proxy failed to start (${t.message ?: t.javaClass.simpleName}) — " +
+                    "falling back to direct downloads, which the on-device JDK usually cannot do",
+            )
+            proxy?.stop()
+            proxy = null
+            initScript = null
+        }
+
+        val tlsFailureSeen = AtomicBoolean(false)
+        try {
+            LogBus.add("Gradle assembleDebug — first run needs Wi-Fi")
+            val gradleArgs = mutableListOf(
                 "-Xmx768m",
                 "-Dfile.encoding=UTF-8",
                 "-Djava.io.tmpdir=${env["TMPDIR"]}",
@@ -79,50 +124,80 @@ object Assemble {
                 "org.gradle.launcher.GradleMain",
                 "--no-daemon",
                 "--warning-mode", "none",
-                ":app:assembleDebug",
-            ),
-            env,
-        )
-
-        val pb = ProcessBuilder(cmd)
-            .directory(dir)
-            .redirectErrorStream(true)
-        val penv = pb.environment()
-        env.forEach { (k, v) -> penv[k] = v }
-
-        val proc = pb.start()
-        val gobble = Thread { drain(proc.inputStream) }
-        gobble.isDaemon = true
-        gobble.start()
-        val finished = proc.waitFor(25, TimeUnit.MINUTES)
-        if (!finished) {
-            proc.destroyForcibly()
-            LogBus.job("failed", "Assemble timed out", "Stopped after 25 minutes")
-            return
-        }
-        gobble.join(2000)
-        val code = proc.exitValue()
-        val apk = findApk(dir)
-        if (code == 0 && apk != null) {
-            val dest = File(ctx.getExternalFilesDir("apk") ?: ctx.filesDir, apk.name)
-            dest.parentFile?.mkdirs()
-            apk.copyTo(dest, overwrite = true)
-            LogBus.job("success", "APK ready", "assembleDebug ok · ${dest.name}", dest.absolutePath)
-        } else {
-            LogBus.job(
-                "failed",
-                "Assemble failed",
-                if (apk == null) "Gradle exit $code — no APK" else "Gradle exit $code",
             )
+            if (initScript != null) {
+                gradleArgs += listOf("-I", initScript.absolutePath)
+            }
+            gradleArgs += ":app:assembleDebug"
+            val cmd = HostExec.armJava(ctx, javaHome, javaBin, gradleArgs, env)
+
+            val pb = ProcessBuilder(cmd)
+                .directory(dir)
+                .redirectErrorStream(true)
+            val penv = pb.environment()
+            env.forEach { (k, v) -> penv[k] = v }
+
+            val proc = pb.start()
+            val gobble = Thread { drain(proc.inputStream, tlsFailureSeen) }
+            gobble.isDaemon = true
+            gobble.start()
+            val finished = proc.waitFor(25, TimeUnit.MINUTES)
+            if (!finished) {
+                proc.destroyForcibly()
+                LogBus.job("failed", "Assemble timed out", "Stopped after 25 minutes")
+                return
+            }
+            gobble.join(2000)
+            val code = proc.exitValue()
+            val apk = findApk(dir)
+            if (code == 0 && apk != null) {
+                val dest = File(ctx.getExternalFilesDir("apk") ?: ctx.filesDir, apk.name)
+                dest.parentFile?.mkdirs()
+                apk.copyTo(dest, overwrite = true)
+                LogBus.job("success", "APK ready", "assembleDebug ok · ${dest.name}", dest.absolutePath)
+            } else {
+                if (tlsFailureSeen.get()) {
+                    LogBus.add(
+                        "Hint: a TLS handshake failed during dependency download. That is the " +
+                            "on-device JDK 11 TLS stack being rejected upstream — the Maven proxy " +
+                            "should route around it, so check the proxy lines above and your Wi-Fi, " +
+                            "then assemble again. Copy the full log (Copy all) if it persists.",
+                    )
+                }
+                LogBus.job(
+                    "failed",
+                    "Assemble failed",
+                    if (apk == null) "Gradle exit $code — no APK" else "Gradle exit $code",
+                )
+            }
+        } finally {
+            proxy?.let {
+                LogBus.add(
+                    "Maven proxy stopped — ${it.requests.get()} requests, " +
+                        "${it.cacheHits.get()} served from cache",
+                )
+                it.stop()
+            }
+            initScript?.delete()
         }
     }
 
-    private fun drain(stream: InputStream) {
+    private fun drain(stream: InputStream, tlsFailureSeen: AtomicBoolean) {
         stream.bufferedReader().use { r ->
             while (true) {
                 val line = r.readLine() ?: break
                 val t = line.trimEnd()
-                if (t.isNotBlank()) LogBus.add(t.take(400))
+                if (t.isNotBlank()) {
+                    if (t.contains("handshake_failure") ||
+                        t.contains("SSLHandshakeException") ||
+                        t.contains("PKIX path building failed")
+                    ) {
+                        tlsFailureSeen.set(true)
+                    }
+                    // 2000 chars, not 400: truncated lines hid the TLS root
+                    // cause, and the transcript is copyable now.
+                    LogBus.add(t.take(2000))
+                }
             }
         }
     }

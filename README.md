@@ -15,3 +15,25 @@ Android IDE. Two parts:
 Debug APK, not Play Store. ARM64 phones, Android 8+. User projects on-device use JDK 11 / Gradle 7.6 / compileSdk 33.
 
 Native source is in `native/xide`. The APK on the GitHub release is already assembled.
+## What's new in 9.08
+
+- **Dependency downloads fixed (localhost Maven proxy).** The on-device
+  JDK 11 TLS stack is rejected by Maven Central, so Gradle could not
+  download plugins/dependencies. xIDE now runs a loopback-only proxy on an
+  ephemeral port during Assemble: Gradle talks HTTP to `127.0.0.1`, xIDE
+  fetches upstream over Android's verified HTTPS and caches artifacts on
+  disk for fast/offline rebuilds. A generated init script rewrites
+  pluginManagement, dependencyResolutionManagement, buildscript, and
+  project repositories (Maven Central, Google, Gradle Plugin Portal, and
+  any other https repo generically). A preflight fetch logs
+  "Maven proxy ok" before Gradle starts.
+- **Copyable terminal/build log.** Long-press to select log text, plus
+  **Copy all** and **Share** buttons on the Terminal and Build screens.
+  Log lines are no longer truncated at 400 characters.
+- **Running status bar.** Animated spinner + dots pinned to the bottom of
+  the Terminal and Build log while a task runs, with a clear
+  finished/failed state afterwards.
+- Version shown in the UI now comes from `BuildConfig.VERSION_NAME`
+  (single source in `native/xide/app/build.gradle.kts`).
+- Multiple-Java-version feasibility and the JDK 17 plan:
+  [`docs/JAVA-VERSIONS.md`](docs/JAVA-VERSIONS.md).

@@ -9,6 +9,15 @@ import java.util.concurrent.TimeUnit
 
 object Shell {
     fun run(ctx: Context, projectId: String?, line: String) {
+        LogBus.setShellRunning(true)
+        try {
+            runInner(ctx, projectId, line)
+        } finally {
+            LogBus.setShellRunning(false)
+        }
+    }
+
+    private fun runInner(ctx: Context, projectId: String?, line: String) {
         val repo = (ctx.applicationContext as XideApp).projects
         val dir = if (projectId != null && repo.get(projectId) != null) repo.dir(projectId) else ctx.filesDir
         val tc = Toolchain.probe(ctx)
@@ -26,7 +35,7 @@ object Shell {
             proc.inputStream.bufferedReader().use { r ->
                 while (true) {
                     val row = r.readLine() ?: break
-                    if (row.isNotBlank()) LogBus.add(row.take(400))
+                    if (row.isNotBlank()) LogBus.add(row.take(2000))
                 }
             }
         }

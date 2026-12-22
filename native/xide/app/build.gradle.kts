@@ -11,8 +11,8 @@ android {
         applicationId = "com.xide.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 16
-        versionName = "9.07"
+        versionCode = 17
+        versionName = "9.08"
         ndk {
             abiFilters += listOf("arm64-v8a")
         }
@@ -32,7 +32,9 @@ android {
     kotlinOptions {
         jvmTarget = "17"
     }
-    buildFeatures { compose = true }
+    // BuildConfig.VERSION_NAME is the single source for the version string
+    // shown in the UI; bump versionName/versionCode above only.
+    buildFeatures { compose = true; buildConfig = true }
     packaging {
         jniLibs { useLegacyPackaging = true }
         resources {
