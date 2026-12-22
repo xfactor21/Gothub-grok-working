@@ -63,3 +63,54 @@ dependencies {
     implementation("org.apache.commons:commons-compress:1.27.1")
     implementation("org.tukaani:xz:1.10")
 }
+
+// Bundle ARM64 aapt2 + zipalign as jniLibs at build time (CI fetches them;
+// they are not committed). The SDK copies are ET_EXEC: they cannot exec
+// from app data (W^X) and linker64 rejects them ("unexpected e_type: 2").
+// From nativeLibraryDir the kernel execs them directly. aapt2 is the
+// ReVanced build (AOSP platform-tools 35.0.2), pinned + sha256-checked;
+// zipalign comes from the AndroidIDE build-tools tarball the app itself
+// downloads on-device.
+val bundleNativeTools by tasks.registering {
+    val jniLibs = layout.projectDirectory.dir("src/main/jniLibs/arm64-v8a")
+    outputs.files(jniLibs.file("libaapt2.so"), jniLibs.file("libzipalign.so"))
+    doLast {
+        val dir = jniLibs.asFile.apply { mkdirs() }
+        val aapt2 = File(dir, "libaapt2.so")
+        if (!aapt2.exists()) {
+            val url = java.net.URI(
+                "https://github.com/ReVanced/aapt2/releases/download/v1.1.0/aapt2-arm64-v8a"
+            ).toURL()
+            url.openStream().use { input -> aapt2.outputStream().use { input.copyTo(it) } }
+            val digest = java.security.MessageDigest.getInstance("SHA-256")
+                .digest(aapt2.readBytes())
+                .joinToString("") { "%02x".format(it) }
+            check(digest == "7e5ae2e1f62fc24cab14072555ffd0a1a7e1ce27e82cc1008967b835b6d8df5b") {
+                "libaapt2.so sha256 mismatch: $digest"
+            }
+            aapt2.setExecutable(true)
+        }
+        val zipalign = File(dir, "libzipalign.so")
+        if (!zipalign.exists()) {
+            val tarball = File(layout.buildDirectory.get().asFile, "build-tools.tar.xz")
+            tarball.parentFile.mkdirs()
+            java.net.URI(
+                "https://github.com/AndroidIDEOfficial/androidide-tools/releases/download/" +
+                    "v34.0.4/build-tools-34.0.4-aarch64.tar.xz"
+            ).toURL().openStream().use { input ->
+                tarball.outputStream().use { input.copyTo(it) }
+            }
+            val extractDir = File(layout.buildDirectory.get().asFile, "build-tools-extract")
+            extractDir.mkdirs()
+            val proc = ProcessBuilder(
+                "tar", "-xJf", tarball.absolutePath, "-C", extractDir.absolutePath,
+                "build-tools/34.0.4/zipalign",
+            ).redirectErrorStream(true).start()
+            val out = proc.inputStream.bufferedReader().readText()
+            check(proc.waitFor() == 0) { "extract zipalign failed: $out" }
+            File(extractDir, "build-tools/34.0.4/zipalign").copyTo(zipalign, overwrite = true)
+            zipalign.setExecutable(true)
+        }
+    }
+}
+tasks.named("preBuild") { dependsOn(bundleNativeTools) }
