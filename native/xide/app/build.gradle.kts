@@ -4,6 +4,16 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
+gradle.buildFinished {
+    failure?.let {
+        val msg = generateSequence(it) { e -> e.cause }
+            .joinToString(" <- ") { e -> "${e.javaClass.simpleName}: ${e.message}" }
+            .replace("\n", " ")
+            .take(900)
+        println("::error::xIDE build failed: $msg")
+    }
+}
+
 android {
     namespace = "com.xide.app"
     compileSdk = 35
@@ -151,12 +161,3 @@ listOf(
     }
 }
 
-gradle.buildFinished {
-    failure?.let {
-        val msg = generateSequence(it) { e -> e.cause }
-            .joinToString(" <- ") { e -> "${e.javaClass.simpleName}: ${e.message}" }
-            .replace("\n", " ")
-            .take(900)
-        println("::error::xIDE build failed: $msg")
-    }
-}
