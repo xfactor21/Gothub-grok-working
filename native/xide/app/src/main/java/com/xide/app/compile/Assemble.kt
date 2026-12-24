@@ -269,7 +269,11 @@ object Assemble {
                 link.delete()
             }
             java.nio.file.Files.createSymbolicLink(link.toPath(), native.toPath())
-            LogBus.add("aapt2 link -> bundled ARM64 aapt2")
+            // 9.12: the exec shim now resolves this link and lets the
+            // kernel exec the ET_EXEC target directly; in 9.11 it
+            // judged the /data link path, wrapped it, and linker64
+            // rejected the daemon with "unexpected e_type: 2".
+            LogBus.add("aapt2 link -> ${native.absolutePath}")
             link
         } catch (t: Throwable) {
             try {

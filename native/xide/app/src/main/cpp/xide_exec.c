@@ -46,6 +46,7 @@ static int elf_class(const char* path) {
 }
 
 static int should_wrap(const char* path) {
+    char resolved[PATH_MAX];
     if (!path || path[0] != '/') return 0;
     if (strcmp(path, "/system/bin/linker64") == 0) return 0;
     if (strcmp(path, "/system/bin/linker") == 0) return 0;
@@ -56,6 +57,21 @@ static int should_wrap(const char* path) {
     if (strncmp(path, "/product/", 9) == 0) return 0;
     if (strstr(path, "/lib/arm64/") != NULL) return 0;
     if (strstr(path, "/lib/arm/") != NULL) return 0;
+    /* 9.12: judge the symlink TARGET, not the link path. AGP execs
+       filesDir/native-tools/aapt2, a symlink into the APK's
+       nativeLibraryDir (/data/app/.../lib/arm64/libaapt2.so). The
+       kernel execs that ET_EXEC binary directly (xIDE's own version
+       check proves it), but the link path starts with /data/, so the
+       shim wrapped it: memfd (rejected on this phone), then
+       linker64, which refuses ET_EXEC with "unexpected e_type: 2"
+       and killed the aapt2 daemon in processDebugResources. */
+    if (realpath(path, resolved) != NULL) {
+        if (strstr(resolved, "/lib/arm64/") != NULL) return 0;
+        if (strstr(resolved, "/lib/arm/") != NULL) return 0;
+        if (strncmp(resolved, "/data/app/", 10) == 0) return 0;
+        if (strncmp(resolved, "/system/", 8) == 0) return 0;
+        if (strncmp(resolved, "/apex/", 6) == 0) return 0;
+    }
     return strncmp(path, "/data/", 6) == 0 || strncmp(path, "/mnt/", 5) == 0;
 }
 
@@ -193,6 +209,19 @@ static int exec_private(const char* path, char* const argv[], char* const envp[]
     char** na;
     const char* linker;
     if (cls == 0) return exec_script(path, argv, envp);
+    /* ET_EXEC: kernel-only, linker64 refuses it. Direct, then memfd. */
+    if (elf_type(path) == 2) {
+        int direct_err;
+        int (*raw_execve)(const char*, char* const[], char* const[]) =
+            (int (*)(const char*, char* const[], char* const[]))dlsym(RTLD_NEXT, "execve");
+        if (raw_execve) raw_execve(path, argv, envp);
+        direct_err = errno;
+        exec_memfd(path, argv, envp);
+        fprintf(stderr, "xide: ET_EXEC %s direct errno %d (%s), memfd errno %d (%s)\n",
+                path, direct_err, strerror(direct_err), errno, strerror(errno));
+        errno = direct_err;
+        return -1;
+    }
     exec_memfd(path, argv, envp);
     mem_err = errno;
     fprintf(stderr, "xide: memfd exec failed errno %d (%s)\n", mem_err, strerror(mem_err));
@@ -357,13 +386,22 @@ int execve(const char* path, char* const argv[], char* const envp[]) {
         exec_script(path, argv, envp ? envp : environ);
         return -1;
     }
-    /* ET_EXEC (2) tools such as the SDK aapt2/zipalign cannot be loaded
-       by linker64 ("unexpected e_type: 2"); only the kernel can start
-       them, so try a memfd exec first and fall back to the linker. */
+    /* ET_EXEC (2) tools such as aapt2/zipalign cannot be loaded by
+       linker64 ("unexpected e_type: 2"); only the kernel can start
+       them. 9.12: try a direct kernel exec first (works when the
+       target lives in an exec-allowed dir, e.g. nativeLibraryDir
+       reached through the native-tools/aapt2 symlink), then memfd.
+       Never fall through to the linker: that path is guaranteed to
+       fail for ET_EXEC and its error hid the real one in 9.11. */
     if (elf_type(path) == 2) {
+        int direct_err;
+        real_execve(path, argv, envp ? envp : environ);
+        direct_err = errno;
         exec_memfd(path, argv, envp ? envp : environ);
-        fprintf(stderr, "xide: memfd exec %s failed errno %d (%s)\n",
-                path, errno, strerror(errno));
+        fprintf(stderr, "xide: ET_EXEC %s direct errno %d (%s), memfd errno %d (%s)\n",
+                path, direct_err, strerror(direct_err), errno, strerror(errno));
+        errno = direct_err;
+        return -1;
     }
     exec_via_linker(path, argv, envp);
     return -1;
